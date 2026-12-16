@@ -11,4 +11,4 @@ set PATH=C:\Program Files\nodejs;%PATH%
 start http://localhost:3000
 npm run dev
 
-pause
+
