@@ -236,7 +236,7 @@ export const Header: React.FC<HeaderProps> = ({
                   </span>
                 </div>
                 <span className="font-extrabold text-xs block">Administrador Maestro Aura HR</span>
-                <span className="text-[10px] text-white/70 block font-mono">planificacion@jarygom.com</span>
+                <span className="text-[10px] text-white/70 block font-mono">{currentUser.email}</span>
                 <p className="text-[10px] text-white/80 pt-1 leading-tight">
                   Gestionas todas las empresas, asignas tiempos de vencimiento, suspendes o reactivas accesos y configuras ponderaciones jerárquicas.
                 </p>
@@ -272,7 +272,7 @@ export const Header: React.FC<HeaderProps> = ({
                       <span className="text-[10px] text-[#75777D] truncate">{emp.roleTitle}</span>
                     </div>
                     <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#E2E8F0] text-[#334155] uppercase font-bold shrink-0">
-                      {emp.role === 'superadmin' ? 'Master' : emp.role === 'admin' ? 'Cliente' : 'Staff'}
+                      {emp.role === 'superadmin' ? 'Master' : emp.role === 'company_admin' ? 'Cliente' : 'Staff'}
                     </span>
                   </button>
                 ))}
