@@ -41,6 +41,7 @@ interface CompanyManagementProps {
   onUpdateCompanyAccess: (companyId: string, status: 'active' | 'suspended' | 'expired', newDate?: string, daysToAdd?: number) => void;
   onAddCompanyUser: (companyId: string, newUser: Omit<CompanyUser, 'id' | 'createdDate'>) => void;
   onToggleCompanyUserStatus: (companyId: string, userId: string, newStatus: 'active' | 'suspended') => void;
+  onResetUserPassword?: (userId: string) => void;
   onOpenPublicSurvey: (company: Company) => void;
   onViewResults: (company: Company) => void;
   onUpdateCompanyThreshold?: (companyId: string, threshold: number) => void;
@@ -57,6 +58,7 @@ export const CompanyManagement: React.FC<CompanyManagementProps> = ({
   onUpdateCompanyAccess,
   onAddCompanyUser,
   onToggleCompanyUserStatus,
+  onResetUserPassword,
   onOpenPublicSurvey,
   onViewResults,
   onUpdateCompanyThreshold,
@@ -68,6 +70,10 @@ export const CompanyManagement: React.FC<CompanyManagementProps> = ({
   const [qrModalCompany, setQrModalCompany] = useState<Company | null>(null);
   const [timeControlCompany, setTimeControlCompany] = useState<Company | null>(null);
   const [usersModalCompany, setUsersModalCompany] = useState<Company | null>(null);
+  // Siempre muestra la versión más reciente que llegó del servidor
+  const usersModalLive = usersModalCompany
+    ? companies.find(c => c.id === usersModalCompany.id) || usersModalCompany
+    : null;
   const [searchQuery, setSearchQuery] = useState('');
 
   // Form State for new company
@@ -98,7 +104,7 @@ export const CompanyManagement: React.FC<CompanyManagementProps> = ({
   };
 
   const handleCopyUserCredentials = (user: CompanyUser, company: Company) => {
-    const text = `Credenciales de Acceso a Aura HR (${company.name}):\nURL: https://aurahr.io/login\nUsuario: ${user.email}\nContraseña Temporal: ${user.tempPassword || 'Aura-2026#Temp'}\nRol: ${user.role === 'company_admin' ? 'Administrador de Empresa' : 'Visualizador'}`;
+    const text = `Credenciales de Acceso a Aura HR (${company.name}):\nURL: ${window.location.origin}\nUsuario: ${user.email}\nContraseña Temporal: ${user.tempPassword || '(la que se entregó al crear el usuario)'}\nRol: ${user.role === 'company_admin' ? 'Administrador de Empresa' : 'Visualizador'}`;
     navigator.clipboard.writeText(text);
     setCopiedCredsUserId(user.id);
     setTimeout(() => setCopiedCredsUserId(null), 2500);
@@ -134,7 +140,6 @@ export const CompanyManagement: React.FC<CompanyManagementProps> = ({
         role: 'company_admin',
         status: 'active',
         createdDate: 'Hoy',
-        tempPassword: `${slug.slice(0, 4).toUpperCase()}#Aura${new Date().getFullYear()}`,
         lastLogin: 'Pendiente de primer ingreso'
       });
     }
@@ -146,7 +151,7 @@ export const CompanyManagement: React.FC<CompanyManagementProps> = ({
       totalEmployees: Number(formTotalEmployees) || 100,
       totalResponses: 0,
       plan: 'Plan Corporativo Pro',
-      surveyLink: `https://aurahr.io/encuesta/${slug}-2026`,
+      surveyLink: '',
       hideSmallDeptsThreshold: formHideSmallDepts,
       minAnonymityThreshold: Number(formThreshold) || 5,
       tokenExpirationDays: Number(formTokenExpiration) || 14,
@@ -181,14 +186,11 @@ export const CompanyManagement: React.FC<CompanyManagementProps> = ({
     e.preventDefault();
     if (!usersModalCompany || !newUserName.trim() || !newUserEmail.trim()) return;
 
-    const tempPass = `${usersModalCompany.slug.slice(0, 3).toUpperCase()}#Pass${Math.floor(1000 + Math.random() * 9000)}`;
-
     onAddCompanyUser(usersModalCompany.id, {
       name: newUserName.trim(),
       email: newUserEmail.trim(),
       role: newUserRole,
       status: 'active',
-      tempPassword: tempPass,
       phone: newUserPhone.trim(),
       lastLogin: 'Pendiente de primer acceso'
     });
@@ -696,7 +698,7 @@ export const CompanyManagement: React.FC<CompanyManagementProps> = ({
       )}
 
       {/* MODAL: MANAGE COMPANY USERS */}
-      {usersModalCompany && (
+      {usersModalLive && (
         <div className="fixed inset-0 z-50 bg-[#091426]/75 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-[#E2E8F0] space-y-5 animate-scaleUp max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between border-b border-[#F1F5F9] pb-3">
@@ -706,7 +708,7 @@ export const CompanyManagement: React.FC<CompanyManagementProps> = ({
                 </div>
                 <div>
                   <h3 className="font-extrabold text-base text-[#091426]">
-                    Usuarios de Empresa para {usersModalCompany.name}
+                    Usuarios de Empresa para {usersModalLive.name}
                   </h3>
                   <p className="text-xs text-[#75777D]">
                     Representantes con permisos para ver resultados y compartir formularios
@@ -734,7 +736,7 @@ export const CompanyManagement: React.FC<CompanyManagementProps> = ({
               {/* Add User Form */}
               {showAddUserForm && (
                 <form onSubmit={handleAddUserSubmit} className="p-4 rounded-xl bg-[#F8FAFC] border border-[#CBD5E1] space-y-3 text-xs animate-fadeIn">
-                  <h4 className="font-bold text-[#091426]">Crear Usuario para {usersModalCompany.name}</h4>
+                  <h4 className="font-bold text-[#091426]">Crear Usuario para {usersModalLive.name}</h4>
                   
                   <div className="grid grid-cols-2 gap-2">
                     <div>
@@ -805,8 +807,8 @@ export const CompanyManagement: React.FC<CompanyManagementProps> = ({
 
               {/* Users Cards */}
               <div className="space-y-2">
-                {usersModalCompany.companyUsers && usersModalCompany.companyUsers.length > 0 ? (
-                  usersModalCompany.companyUsers.map(u => (
+                {usersModalLive.companyUsers && usersModalLive.companyUsers.length > 0 ? (
+                  usersModalLive.companyUsers.map(u => (
                     <div key={u.id} className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2 text-xs">
                       <div className="flex items-start justify-between">
                         <div>
@@ -828,11 +830,11 @@ export const CompanyManagement: React.FC<CompanyManagementProps> = ({
                         <div className="flex items-center gap-2">
                           <KeyRound className="w-3.5 h-3.5 text-[#D9531E]" />
                           <span className="text-[11px] text-[#75777D]">Clave temporal:</span>
-                          <span className="font-mono font-bold text-[#091426]">{u.tempPassword || 'Aura-2026#Gen'}</span>
+                          <span className="font-mono font-bold text-[#091426]">{u.tempPassword || 'ya entregada'}</span>
                         </div>
 
                         <button
-                          onClick={() => handleCopyUserCredentials(u, usersModalCompany)}
+                          onClick={() => handleCopyUserCredentials(u, usersModalLive)}
                           className="px-2 py-1 rounded bg-[#EFF4FF] hover:bg-[#DCE9FF] text-[#091426] font-bold text-[10px] flex items-center gap-1"
                         >
                           {copiedCredsUserId === u.id ? <Check className="w-3 h-3 text-[#10B981]" /> : <Copy className="w-3 h-3" />}
@@ -842,9 +844,17 @@ export const CompanyManagement: React.FC<CompanyManagementProps> = ({
 
                       <div className="flex items-center justify-between text-[10px] text-[#75777D] pt-1">
                         <span>Último acceso: {u.lastLogin || 'Nunca'}</span>
+                        {onResetUserPassword && (
+                          <button
+                            onClick={() => onResetUserPassword(u.id)}
+                            className="font-bold hover:underline text-[#091426]"
+                          >
+                            Nueva clave
+                          </button>
+                        )}
                         <button
                           onClick={() => onToggleCompanyUserStatus(
-                            usersModalCompany.id, 
+                            usersModalLive.id, 
                             u.id, 
                             u.status === 'active' ? 'suspended' : 'active'
                           )}

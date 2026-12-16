@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   BarChart3, 
   TrendingUp, 
@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import { Company, Survey, Employee, DepartmentStat, DimensionDefinition } from '../types';
 import { generateExecutiveClimatePDF } from '../utils/exportPdf';
+import { api, CompanyResults } from '../api';
 
 interface ClimateResultsProps {
   currentCompany: Company;
@@ -94,14 +95,9 @@ export const ClimateResults: React.FC<ClimateResultsProps> = ({
   // Process department statistics according to the dynamic per-company threshold
   const rawDeptStats: DepartmentStat[] = currentCompany.departmentStats && currentCompany.departmentStats.length > 0
     ? currentCompany.departmentStats
-    : currentCompany.departments.map((d, i) => ({
-        name: d,
-        count: i === 0 ? 450 : i === currentCompany.departments.length - 1 ? 4 : 120,
-        score: 82 + (i % 3) * 3,
-        enps: 45 + (i % 4) * 5,
-        participation: 88,
-        status: (82 + (i % 3) * 3) >= 85 ? 'Excelente' : 'Favorable'
-      }));
+    : currentCompany.departments.map(d => ({
+        name: d, count: 0, score: 0, enps: 0, participation: 0, status: 'Atención',
+      } as DepartmentStat));
 
   // Identify small departments with fewer than threshold responses
   const smallDepts = rawDeptStats.filter(d => d.count < threshold);
@@ -169,171 +165,72 @@ export const ClimateResults: React.FC<ClimateResultsProps> = ({
     setSelectedSubdimension('all');
   };
 
-  // Filter modifier
-  let filterModifier = 0;
-  if (selectedDept !== 'all') {
-    const target = displayDepts.find(d => d.name === selectedDept);
-    if (target) {
-      filterModifier += (target.score - currentCompany.climateIndex);
-    }
-  }
-  if (selectedTenure === 'recent') filterModifier += 3;
-  if (selectedTenure === 'senior') filterModifier -= 2;
-  if (selectedModalidad.includes('Remoto')) filterModifier += 2;
-  if (selectedModalidad.includes('Terreno')) filterModifier -= 3;
-  if (selectedEdad.includes('18')) filterModifier += 1;
-  if (selectedTurno.includes('Nocturno')) filterModifier -= 4;
+  // Resultados reales desde el servidor (se recalculan al cambiar filtros)
+  const [results, setResults] = useState<CompanyResults | null>(null);
+  const [resultsError, setResultsError] = useState<string | null>(null);
+  const [loadingResults, setLoadingResults] = useState(false);
 
-  const dynamicClimateScore = Math.min(99, Math.max(50, currentCompany.climateIndex + Math.round(filterModifier * 0.4)));
-  const dynamicENPS = Math.min(85, Math.max(10, currentCompany.enpsScore + Math.round(filterModifier * 0.7)));
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingResults(true);
+    setResultsError(null);
+    const filters: Record<string, string> = {};
+    if (selectedDept !== 'all') filters.department = selectedDept;
+    if (selectedSede !== 'all') filters.sede = selectedSede;
+    if (selectedModalidad !== 'all') filters.modalidad = selectedModalidad;
+    if (selectedTurno !== 'all') filters.turno = selectedTurno;
+    api.results(currentCompany.id, filters)
+      .then(r => { if (!cancelled) setResults(r); })
+      .catch(e => { if (!cancelled) { setResults(null); setResultsError(e?.message || 'No se pudieron cargar los resultados.'); } })
+      .finally(() => { if (!cancelled) setLoadingResults(false); });
+    return () => { cancelled = true; };
+  }, [currentCompany.id, currentCompany.totalResponses, selectedDept, selectedSede, selectedModalidad, selectedTurno]);
 
-  // Dimensions & Subdimensions data structure matching user's exact requirements
-  const dimensionsData = [
-    {
-      id: 'medio_ambiente',
-      name: 'Medio Ambiente & Sostenibilidad',
-      color: '#10B981',
-      weight: '1.5x Ponderada',
-      score: Math.min(100, Math.max(40, 84 + (filterModifier > 0 ? 2 : -2))),
-      change: '+4.2%',
-      favorable: 84,
-      neutral: 11,
-      unfavorable: 5,
-      desc: 'Compromiso ecológico, separación de residuos y prácticas sostenibles en el entorno laboral.',
-      subdimensions: [
-        {
-          id: 'reciclaje',
-          name: 'Reciclaje & Manejo de Residuos',
-          score: 88,
-          favorable: 88,
-          neutral: 8,
-          unfavorable: 4,
-          weight: '1.5x',
-          desc: 'Disponibilidad de puntos de reciclaje y cultura de separación de desechos.',
-          questionsCount: 2
-        },
-        {
-          id: 'eficiencia_energetica',
-          name: 'Eficiencia Energética & Huella Verde',
-          score: 80,
-          favorable: 80,
-          neutral: 14,
-          unfavorable: 6,
-          weight: '1.0x',
-          desc: 'Ahorro de energía, climatización responsable y reducción de papel.',
-          questionsCount: 2
-        }
-      ]
-    },
-    {
-      id: 'puntualidad_movilidad',
-      name: 'Puntualidad & Movilidad Laboral',
-      color: '#D9531E',
-      weight: '1.8x Ponderada',
-      score: Math.min(100, Math.max(40, 78 + (filterModifier > 0 ? 3 : -3))),
-      change: '+1.5%',
-      favorable: 78,
-      neutral: 14,
-      unfavorable: 8,
-      desc: 'Condiciones de traslado de los trabajadores, rutas, puntualidad y opciones de transporte.',
-      subdimensions: [
-        {
-          id: 'recorrido',
-          name: 'Recorrido & Tiempos de Traslado',
-          score: 71,
-          favorable: 71,
-          neutral: 18,
-          unfavorable: 11,
-          weight: '1.5x',
-          desc: 'Tiempo promedio invertido en el trayecto casa-trabajo y afectación por tráfico.',
-          questionsCount: 2
-        },
-        {
-          id: 'movilizacion_propia',
-          name: 'Movilización Propia & Transporte Corporativo',
-          score: 85,
-          favorable: 85,
-          neutral: 10,
-          unfavorable: 5,
-          weight: '2.0x',
-          desc: 'Acceso a rutas de transporte de personal, estacionamiento y subsidios de movilidad.',
-          questionsCount: 2
-        }
-      ]
-    },
-    {
-      id: 'clima_pertenencia',
-      name: 'Clima & Pertenencia',
-      color: '#3B82F6',
-      weight: '1.8x Ponderada',
-      score: Math.min(100, Math.max(40, 89 + (filterModifier > 0 ? 2 : -1))),
-      change: '+3.4%',
-      favorable: 89,
-      neutral: 8,
-      unfavorable: 3,
-      desc: 'Sentimiento de inclusión, relaciones interpersonales y orgullo de pertenecer a la empresa.',
-      subdimensions: [
-        {
-          id: 'relaciones_equipo',
-          name: 'Relaciones de Equipo & Respeto',
-          score: 91,
-          favorable: 91,
-          neutral: 6,
-          unfavorable: 3,
-          weight: '1.5x',
-          desc: 'Compañerismo, trato equitativo y colaboración entre compañeros.',
-          questionsCount: 3
-        },
-        {
-          id: 'reconocimiento_orgullo',
-          name: 'Reconocimiento & Orgullo Institucional (eNPS)',
-          score: 86,
-          favorable: 86,
-          neutral: 10,
-          unfavorable: 4,
-          weight: '2.0x',
-          desc: 'Sensación de valoración por el esfuerzo y disposición de recomendar la empresa.',
-          questionsCount: 2
-        }
-      ]
-    },
-    {
-      id: 'liderazgo_gestion',
-      name: 'Liderazgo & Gestión',
-      color: '#8B5CF6',
-      weight: '1.5x Ponderada',
-      score: Math.min(100, Math.max(40, 83 + (filterModifier > 0 ? 3 : -4))),
-      change: '+2.1%',
-      favorable: 83,
-      neutral: 12,
-      unfavorable: 5,
-      desc: 'Comunicación con directivos, escucha activa, feedback y soporte para el desarrollo.',
-      subdimensions: [
-        {
-          id: 'comunicacion_lider',
-          name: 'Comunicación y Claridad del Líder',
-          score: 82,
-          favorable: 82,
-          neutral: 13,
-          unfavorable: 5,
-          weight: '1.5x',
-          desc: 'Claridad en metas, retroalimentación constructiva y empatía.',
-          questionsCount: 2
-        },
-        {
-          id: 'soporte_recursos',
-          name: 'Soporte y Recursos Operativos',
-          score: 84,
-          favorable: 84,
-          neutral: 11,
-          unfavorable: 5,
-          weight: '1.0x',
-          desc: 'Herramientas de trabajo, seguridad y respaldo del jefe inmediato.',
-          questionsCount: 2
-        }
-      ]
-    }
-  ];
+  const suppressed = !!results?.suppressed;
+  const hasData = !!results && !results.suppressed && results.responses > 0;
+  const dynamicClimateScore = hasData ? results!.climate : 0;
+  const dynamicENPS = hasData ? results!.enps : 0;
+  const favorablePct = hasData ? results!.favorable : 0;
+  const neutralPct = hasData ? results!.neutral : 0;
+  const unfavorablePct = hasData ? results!.unfavorable : 0;
+
+  const weightLabel = (dimId: string, subId?: string) => {
+    const qs = survey.questions.filter(q => q.dimension === dimId && (!subId || q.subdimension === subId) && q.type !== 'open_text');
+    if (qs.length === 0) return subId ? '1.0x' : 'Sin preguntas';
+    const avg = qs.reduce((acc, q) => acc + (q.weight || 1), 0) / qs.length;
+    return subId ? `${avg.toFixed(1)}x` : `${avg.toFixed(1)}x Ponderada`;
+  };
+
+  const palette = ['#10B981', '#D9531E', '#3B82F6', '#8B5CF6', '#F59E0B', '#EC4899'];
+  const dimensionsData = (survey.dimensionsConfig || []).map((d, i) => {
+    const r = results?.dimensions?.[d.id];
+    return {
+      id: d.id,
+      name: d.name,
+      color: d.color || palette[i % palette.length],
+      weight: weightLabel(d.id),
+      score: hasData && r ? r.score : 0,
+      change: '—',
+      favorable: hasData && r ? r.favorable : 0,
+      neutral: hasData && r ? r.neutral : 0,
+      unfavorable: hasData && r ? r.unfavorable : 0,
+      desc: '',
+      subdimensions: (d.subdimensions || []).map(sd => {
+        const rs = r?.subdimensions?.[sd.id];
+        return {
+          id: sd.id,
+          name: sd.name,
+          score: hasData && rs ? rs.score : 0,
+          favorable: hasData && rs ? rs.favorable : 0,
+          neutral: hasData && rs ? rs.neutral : 0,
+          unfavorable: hasData && rs ? rs.unfavorable : 0,
+          weight: weightLabel(d.id, sd.id),
+          desc: sd.description || '',
+          questionsCount: survey.questions.filter(q => q.dimension === d.id && q.subdimension === sd.id).length,
+        };
+      }),
+    };
+  });
 
   // Selected dimension object for subdimension filtering
   const selectedDimObj = dimensionsData.find(d => d.id === selectedDimension);
@@ -663,6 +560,18 @@ export const ClimateResults: React.FC<ClimateResultsProps> = ({
         )}
       </div>
 
+      {(loadingResults || resultsError || suppressed || (results && results.responses === 0)) && (
+        <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-xs text-[#45474C] flex items-center gap-2">
+          <Info className="w-4 h-4 text-[#75777D] shrink-0" />
+          <span>
+            {loadingResults ? 'Cargando resultados...'
+              : resultsError ? resultsError
+              : suppressed ? `Este corte tiene menos de ${results!.threshold} respuestas, así que no se muestra para proteger el anonimato.`
+              : 'Todavía no hay respuestas. Comparte el enlace de la encuesta para empezar a ver resultados.'}
+          </span>
+        </div>
+      )}
+
       {/* TOP 4 SUMMARY STAT CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Porcentaje Clima Ponderado */}
@@ -680,12 +589,9 @@ export const ClimateResults: React.FC<ClimateResultsProps> = ({
               <span className="text-3xl font-extrabold text-[#091426]">{dynamicClimateScore}%</span>
               <span className="text-xs text-[#75777D]">Favorabilidad</span>
             </div>
-            <span className="text-xs font-bold text-[#065F46] flex items-center gap-0.5">
-              <ArrowUpRight className="w-3.5 h-3.5" /> +2.8%
-            </span>
           </div>
           <p className="mt-2 text-[11px] text-[#75777D]">
-            Meta corporativa: 80% (Ponderaciones activas)
+            {hasData ? `Basado en ${results!.responses} respuestas` : 'Aún sin respuestas suficientes'}
           </p>
         </div>
 
@@ -701,15 +607,12 @@ export const ClimateResults: React.FC<ClimateResultsProps> = ({
           </div>
           <div className="mt-4 flex items-baseline justify-between">
             <div className="flex items-baseline gap-1.5">
-              <span className="text-3xl font-extrabold text-[#091426]">+{dynamicENPS}</span>
+              <span className="text-3xl font-extrabold text-[#091426]">{dynamicENPS > 0 ? `+${dynamicENPS}` : dynamicENPS}</span>
               <span className="text-xs text-[#75777D]">Escala (-100 a +100)</span>
             </div>
-            <span className="text-xs font-bold text-[#065F46] flex items-center gap-0.5">
-              <ArrowUpRight className="w-3.5 h-3.5" /> +5 pts
-            </span>
           </div>
           <p className="mt-2 text-[11px] text-[#75777D]">
-            Categoría: {dynamicENPS >= 50 ? 'Zona de Excelencia Global' : 'Zona Favorable'}
+            {!hasData ? 'Sin datos todavía' : dynamicENPS >= 50 ? 'Zona de excelencia' : dynamicENPS >= 0 ? 'Zona favorable' : 'Zona crítica'}
           </p>
         </div>
 
@@ -730,12 +633,9 @@ export const ClimateResults: React.FC<ClimateResultsProps> = ({
                 ({currentCompany.totalResponses} / {currentCompany.totalEmployees})
               </span>
             </div>
-            <span className="text-xs font-bold text-[#065F46] flex items-center gap-0.5">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Quórum
-            </span>
           </div>
           <p className="mt-2 text-[11px] text-[#75777D]">
-            Válido estadísticamente (Margen error ±2.1%)
+            Respuestas anónimas recibidas sobre el total de colaboradores
           </p>
         </div>
 
@@ -751,14 +651,14 @@ export const ClimateResults: React.FC<ClimateResultsProps> = ({
           </div>
           <div className="mt-4 space-y-2">
             <div className="h-3 w-full bg-[#E2E8F0] rounded-full overflow-hidden flex">
-              <div style={{ width: `${dynamicClimateScore}%` }} className="bg-[#10B981] h-full" title="Favorable" />
-              <div style={{ width: '11%' }} className="bg-[#F59E0B] h-full" title="Neutro" />
-              <div style={{ width: `${Math.max(2, 100 - dynamicClimateScore - 11)}%` }} className="bg-[#EF4444] h-full" title="Desfavorable" />
+              <div style={{ width: `${favorablePct}%` }} className="bg-[#10B981] h-full" title="Favorable" />
+              <div style={{ width: `${neutralPct}%` }} className="bg-[#F59E0B] h-full" title="Neutro" />
+              <div style={{ width: `${unfavorablePct}%` }} className="bg-[#EF4444] h-full" title="Desfavorable" />
             </div>
             <div className="flex justify-between text-[10px] text-[#75777D]">
-              <span className="text-[#065F46] font-bold">🟢 {dynamicClimateScore}% Fav</span>
-              <span className="text-[#B45309] font-bold">🟡 11% Neu</span>
-              <span className="text-[#991B1B] font-bold">🔴 {Math.max(2, 100 - dynamicClimateScore - 11)}% Des</span>
+              <span className="text-[#065F46] font-bold">🟢 {favorablePct}% Fav</span>
+              <span className="text-[#B45309] font-bold">🟡 {neutralPct}% Neu</span>
+              <span className="text-[#991B1B] font-bold">🔴 {unfavorablePct}% Des</span>
             </div>
           </div>
         </div>

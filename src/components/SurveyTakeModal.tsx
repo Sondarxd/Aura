@@ -36,7 +36,9 @@ interface SurveyTakeModalProps {
     turno: string;
     answers: Record<string, any>;
     calculatedScore: number;
-  }) => void;
+  }) => Promise<{ score: number; receipt: string } | undefined | void> | void;
+  // Vista previa desde el panel: no guarda respuestas
+  previewMode?: boolean;
 }
 
 export const SurveyTakeModal: React.FC<SurveyTakeModalProps> = ({
@@ -45,6 +47,7 @@ export const SurveyTakeModal: React.FC<SurveyTakeModalProps> = ({
   survey,
   currentCompany,
   onCompleteAnonymousSurvey,
+  previewMode = false,
 }) => {
   // Segmentation fields (MANDATORY for anonymous analysis by areas)
   const [department, setDepartment] = useState<string>(currentCompany.departments[0] || '');
@@ -60,6 +63,7 @@ export const SurveyTakeModal: React.FC<SurveyTakeModalProps> = ({
   const [finalScore, setFinalScore] = useState(0);
   const [submissionReceiptCode, setSubmissionReceiptCode] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Sync segmentation fields when currentCompany changes
   React.useEffect(() => {
@@ -107,53 +111,45 @@ export const SurveyTakeModal: React.FC<SurveyTakeModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
+
+    // Las preguntas obligatorias de escala deben tener respuesta
+    const missing = survey.questions.filter(q =>
+      q.required && (q.type === 'likert_5' || q.type === 'enps_11') &&
+      (answers[q.id] === undefined || answers[q.id] === '')
+    );
+    if (missing.length > 0) {
+      setSubmitError(`Falta responder ${missing.length === 1 ? 'la pregunta' : 'las preguntas'} ${missing.map(q => q.number).join(', ')}.`);
+      return;
+    }
+
     setIsSubmitting(true);
 
-    // Calculate weighted score based on question weights
+    // Calificación ponderada (las preguntas sin responder no cuentan)
     let totalWeightedScore = 0;
     let totalPossibleWeight = 0;
 
     survey.questions.forEach(q => {
       const weight = q.weight || 1.0;
+      const raw = answers[q.id];
+      if (raw === undefined || raw === '') return;
       if (q.type === 'likert_5') {
-        const val = Number(answers[q.id]) || 4; // default to 4 if unanswered
-        const normalized = (val / 5) * 100;
-        totalWeightedScore += normalized * weight;
+        totalWeightedScore += (Number(raw) / 5) * 100 * weight;
         totalPossibleWeight += weight;
       } else if (q.type === 'enps_11') {
-        const val = Number(answers[q.id]) || 9;
-        const normalized = (val / 10) * 100;
-        totalWeightedScore += normalized * weight;
+        totalWeightedScore += (Number(raw) / 10) * 100 * weight;
         totalPossibleWeight += weight;
       }
     });
 
-    const calculatedPercentage = totalPossibleWeight > 0 
-      ? Math.round(totalWeightedScore / totalPossibleWeight) 
-      : 86;
+    const calculatedPercentage = totalPossibleWeight > 0
+      ? Math.round(totalWeightedScore / totalPossibleWeight)
+      : 0;
 
-    const receipt = `RESP-${Math.floor(100000 + Math.random() * 900000)}`;
-
-    setTimeout(() => {
-      setIsSubmitting(false);
-      setFinalScore(calculatedPercentage);
-      setSubmissionReceiptCode(receipt);
-      setSubmittedSuccessfully(true);
-
-      // Trigger celebration confetti
-      try {
-        confetti({
-          particleCount: 90,
-          spread: 70,
-          origin: { y: 0.6 }
-        });
-      } catch (e) {
-        // Safe fallback
-      }
-
-      onCompleteAnonymousSurvey({
+    try {
+      const result = await onCompleteAnonymousSurvey({
         department,
         tenure,
         sede,
@@ -163,7 +159,21 @@ export const SurveyTakeModal: React.FC<SurveyTakeModalProps> = ({
         answers,
         calculatedScore: calculatedPercentage
       });
-    }, 900);
+
+      setFinalScore(result ? result.score : calculatedPercentage);
+      setSubmissionReceiptCode(result ? result.receipt : 'VISTA-PREVIA');
+      setSubmittedSuccessfully(true);
+
+      try {
+        confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+      } catch (e) {
+        // Safe fallback
+      }
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'No se pudo enviar. Intenta de nuevo.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleCopyLink = () => {
@@ -504,6 +514,12 @@ export const SurveyTakeModal: React.FC<SurveyTakeModalProps> = ({
                 <span>Tus respuestas se envían sin firma ni cookies identificatorias.</span>
               </div>
 
+              {submitError && (
+                <p role="alert" className="text-xs font-semibold text-red-600">{submitError}</p>
+              )}
+              {previewMode && (
+                <p className="text-[11px] text-[#75777D]">Vista previa: esta respuesta no se guarda.</p>
+              )}
               <div className="flex items-center gap-2">
                 <button
                   type="button"

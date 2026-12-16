@@ -6,94 +6,37 @@ import {
   ArrowRight, 
   AlertCircle
 } from 'lucide-react';
-import { Company, Employee } from '../types';
+import { api, SessionUser } from '../api';
 
 interface LoginPageProps {
-  companies: Company[];
-  superAdmin: Employee;
-  onLoginSuccess: (user: {
-    name: string;
-    email: string;
-    role: 'superadmin' | 'company_admin' | 'company_viewer';
-    companyId?: string;
-    companyName?: string;
-  }) => void;
+  onLoginSuccess: (user: SessionUser) => void;
 }
 
-export const LoginPage: React.FC<LoginPageProps> = ({
-  companies,
-  superAdmin,
-  onLoginSuccess,
-}) => {
+export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
     const cleanEmail = email.trim().toLowerCase();
-    const cleanPass = password.trim();
-
-    if (!cleanEmail || !cleanPass) {
+    if (!cleanEmail || !password) {
       setErrorMsg('Por favor ingresa tu correo y contraseña.');
       return;
     }
 
     setLoading(true);
-
-    setTimeout(() => {
+    try {
+      const { user } = await api.login(cleanEmail, password);
+      onLoginSuccess(user);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'No se pudo iniciar sesión.');
+    } finally {
       setLoading(false);
-
-      // 1. Validar Administrador Maestro (SuperAdmin)
-      if (
-        (cleanEmail === superAdmin.email.toLowerCase() || cleanEmail === 'admin@aurahr.io') &&
-        (cleanPass === 'Admin-Master2026!' || cleanPass === 'admin123' || cleanPass === 'master2026')
-      ) {
-        onLoginSuccess({
-          name: superAdmin.name,
-          email: superAdmin.email,
-          role: 'superadmin'
-        });
-        return;
-      }
-
-      // 2. Validar Usuarios de Empresa Cliente
-      for (const comp of companies) {
-        const foundUser = (comp.companyUsers || []).find(
-          u => u.email.toLowerCase() === cleanEmail
-        );
-
-        if (foundUser) {
-          if (foundUser.tempPassword && cleanPass === foundUser.tempPassword) {
-            if (foundUser.status === 'suspended') {
-              setErrorMsg(`Acceso denegado: El usuario ${foundUser.name} ha sido suspendido.`);
-              return;
-            }
-            if (comp.accessStatus === 'suspended') {
-              setErrorMsg(`Acceso denegado: La suscripción de ${comp.name} se encuentra suspendida.`);
-              return;
-            }
-
-            onLoginSuccess({
-              name: foundUser.name,
-              email: foundUser.email,
-              role: foundUser.role,
-              companyId: comp.id,
-              companyName: comp.name
-            });
-            return;
-          } else {
-            setErrorMsg('Contraseña incorrecta. Verifica tus credenciales.');
-            return;
-          }
-        }
-      }
-
-      setErrorMsg('Correo o contraseña incorrectos. Si eres colaborador, debes responder la encuesta únicamente a través del enlace privado proporcionado por tu empresa.');
-    }, 400);
+    }
   };
 
   return (
@@ -112,7 +55,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             <h1 className="font-extrabold text-xl tracking-tight text-white flex items-center gap-2">
               Aura HR
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white/80 font-mono">
-                v4.2
+                v5
               </span>
             </h1>
             <p className="text-xs text-white/60">Plataforma de Clima & Cultura Organizacional</p>
@@ -199,7 +142,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
       {/* Footer */}
       <footer className="max-w-md w-full mx-auto text-center text-[11px] text-white/40 pb-4 z-10">
-        <p>Aura HR · Acceso Privado y Auditado · Conforme a SOC-2</p>
+        <p>Aura HR · Acceso privado</p>
       </footer>
     </div>
   );
