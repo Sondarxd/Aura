@@ -1,20 +1,20 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Aura HR – Clima laboral
 
-# Run and deploy your AI Studio app
+Aplicación React + Vite + Tailwind. Hoy es solo interfaz: los datos vienen de
+`src/data/mockData.ts`, viven en la memoria del navegador y se pierden al recargar.
+No hay servidor, base de datos ni envío real de correos.
 
-This contains everything you need to run your app locally.
+## Correr en local
 
-View your app in AI Studio: https://ai.studio/apps/dedc31a8-fd49-4136-bf07-b8370628e188
+1. `npm install`
+2. `npm run dev` (o doble clic en `iniciar_app.bat`) y abre http://localhost:3000
 
-## Run Locally
+## Publicar en Hostinger (sitio estático)
 
-**Prerequisites:**  Node.js
+1. `npm run build` → genera la carpeta `dist/` (incluye `.htaccess`).
+2. En hPanel → Administrador de archivos, entra a `public_html` del dominio.
+3. Sube **el contenido** de `dist/` (`index.html`, `assets/`, `.htaccess`), no la carpeta `dist` en sí.
+   Si no ves `.htaccess`, activa "mostrar archivos ocultos".
+4. Activa el SSL del dominio en hPanel y abre el sitio.
 
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+Cada cambio: repetir `npm run build` y volver a subir `dist/`.
