@@ -1,0 +1,6 @@
+{
+  "name": "Aura HR - Gestión de Clima Laboral y RRHH",
+  "description": "Plataforma corporativa de recursos humanos y diagnóstico de clima laboral con constructor de encuestas ponderadas, envío de invitaciones con tokens de acceso único, administración de empresas y panel analítico de resultados.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
